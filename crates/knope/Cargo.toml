@@ -47,6 +47,7 @@ serde = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }
 sys_traits = { version = "0.1.17", features = ["real"] }
 thiserror = { workspace = true }
+time = { version = "0.3.36", features = ["formatting"] }
 tokio = { version = "1.50.0", features = ["full"] }
 toml = { workspace = true }
 toml_edit = { workspace = true }
@@ -60,7 +61,6 @@ pretty_assertions = "1.4.0"
 regex = "1.11"
 snapbox = { version = "1.0.0", features = ["path", "regex"] }
 tempfile = "3.10.1"
-time = { version = "0.3.36" }
 
 [lints]
 workspace = true

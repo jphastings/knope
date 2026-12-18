@@ -44,6 +44,24 @@ pub(crate) fn get_or_prompt_for_gitea_token(host: &str) -> Result<String, Error>
     })
 }
 
+pub(crate) fn get_or_prompt_for_tangled_identifier() -> Result<String, Error> {
+    std::env::var("TANGLED_IDENTIFIER").or_else(|_| {
+        load_value_or_prompt(
+            "tangled_identifier",
+            "No Tangled identifier found, input your handle or DID",
+        )
+    })
+}
+
+pub(crate) fn get_or_prompt_for_tangled_app_password() -> Result<String, Error> {
+    std::env::var("TANGLED_APP_PASSWORD").or_else(|_| {
+        load_value_or_prompt(
+            "tangled_app_password",
+            "No Tangled app password found, create one in your account's settings on your PDS (for example Bluesky: Settings → Privacy and security → App passwords) and input here",
+        )
+    })
+}
+
 pub(crate) fn load_value(key: &str) -> Result<Option<String>, Error> {
     let config_dir = config_dir()?;
     let config_path = config_dir.join(key);

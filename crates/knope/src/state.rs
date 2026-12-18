@@ -135,3 +135,12 @@ pub(crate) enum Gitea {
     New,
     Initialized { token: String, client: Client },
 }
+
+#[derive(Clone, Debug)]
+pub(crate) enum Tangled {
+    New,
+    LoggedIn {
+        session: crate::integrations::tangled::api::Session,
+        client: Client,
+    },
+}
