@@ -30,6 +30,7 @@ pub(crate) struct State {
 
 impl State {
     #[must_use]
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         jira_config: Option<config::Jira>,
         github_config: Option<config::GitHub>,

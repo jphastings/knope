@@ -262,12 +262,13 @@ fn dry_run(
     let remote = git::remotes().into_iter().find(|(_, url)| {
         parse_remote(url).is_some_and(|remote| names_repo(&remote, &config.owner, &config.repo))
     });
-    match remote {
-        Some((remote, _)) => info!("Would push tag {tag} to remote {remote}"),
-        None => info!(
+    if let Some((remote, _)) = remote {
+        info!("Would push tag {tag} to remote {remote}");
+    } else {
+        info!(
             "Would push tag {tag} to the Tangled remote for {}/{}",
             config.owner, config.repo
-        ),
+        );
     }
     Ok(())
 }

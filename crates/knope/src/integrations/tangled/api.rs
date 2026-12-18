@@ -126,7 +126,6 @@ struct RepoBody {
 
 #[derive(Deserialize)]
 struct SessionBody {
-    did: String,
     #[serde(rename = "accessJwt")]
     access_jwt: String,
 }
@@ -150,7 +149,6 @@ pub(crate) struct CreatedRecord {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Session {
-    pub(crate) did: String,
     pds: String,
     access_jwt: String,
 }
@@ -253,7 +251,6 @@ pub(crate) async fn create_session(
 
     let body: SessionBody = read_json(response, ACTIVITY).await?;
     Ok(Session {
-        did: body.did,
         pds: pds.to_string(),
         access_jwt: body.access_jwt,
     })

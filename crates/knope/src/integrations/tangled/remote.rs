@@ -82,19 +82,19 @@ impl RepoIdentity {
 mod tests {
     use super::*;
 
-    fn named(host: &str, owner: &str, repo: &str) -> Option<Remote> {
-        Some(Remote {
+    fn named(host: &str, owner: &str, repo: &str) -> Remote {
+        Remote {
             host: host.into(),
             path: RemotePath::Named {
                 owner: owner.into(),
                 repo: repo.into(),
             },
-        })
+        }
     }
 
     #[test]
     fn parses_named_remotes() {
-        let expected = named("tangled.org", "alice.example.com", "knope");
+        let expected = Some(named("tangled.org", "alice.example.com", "knope"));
         for url in [
             "https://tangled.org/alice.example.com/knope",
             "https://tangled.org/@alice.example.com/knope.git/",
@@ -106,7 +106,11 @@ mod tests {
         }
         assert_eq!(
             parse_remote("git@tangled.org:did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/knope"),
-            named("tangled.org", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", "knope")
+            Some(named(
+                "tangled.org",
+                "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+                "knope"
+            ))
         );
     }
 
