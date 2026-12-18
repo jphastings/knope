@@ -40,8 +40,8 @@ pub(crate) enum Error {
         activity: &'static str,
         message: String,
     },
-    #[error("Tangled rejected the upload: {message}")]
-    Rejected { message: String },
+    #[error("Tangled refused the upload as too large: {message}")]
+    TooLarge { message: String },
     #[error(transparent)]
     #[diagnostic(transparent)]
     AppConfig(#[from] app_config::Error),
@@ -297,11 +297,10 @@ pub(crate) async fn upload_blob(
         .send()
         .await;
     let response = check(response, ACTIVITY).await.map_err(|failure| {
-        if matches!(
-            failure.status,
-            Some(StatusCode::PAYLOAD_TOO_LARGE | StatusCode::BAD_REQUEST)
-        ) {
-            Error::Rejected {
+        if failure.status == Some(StatusCode::PAYLOAD_TOO_LARGE)
+            || failure.code.as_deref() == Some("BlobTooLarge")
+        {
+            Error::TooLarge {
                 message: failure.error.err,
             }
         } else {

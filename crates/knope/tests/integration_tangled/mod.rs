@@ -24,7 +24,7 @@ const BRANCH: &str = "integration-test-release";
 const TAG: &str = "v0.1.0";
 const ASSET: &str = "knope-test.txt";
 
-/// Both tests release the same tag to the same repo, so they mustn't overlap.
+/// The tests all release the same tag to the same repo, so they mustn't overlap.
 static TEST_REPO: Mutex<()> = Mutex::const_new(());
 
 struct TangledEnv {
@@ -200,6 +200,11 @@ impl TestRepo {
             .to_string()
     }
 
+    /// The repo's URL on its knot, without credentials.
+    fn knot_url(&self) -> String {
+        format!("https://{}/{}", self.knot, self.repo_did)
+    }
+
     /// Point `origin` at the knot with a fresh push token, so the test needs only the app password.
     /// Call it before every push.
     async fn refresh_origin(&self, dir: &Path) {
@@ -327,8 +332,7 @@ async fn set_up(env: &TangledEnv, test_repo: &TestRepo) -> tempfile::TempDir {
         &["config", "user.email", "integration-test@knope.dev"],
     );
     assert_git(path, &["config", "user.name", "Knope Integration Test"]);
-    let tokenless_url = format!("https://{}/{}", test_repo.knot, test_repo.repo_did);
-    assert_git(path, &["remote", "add", "origin", &tokenless_url]);
+    assert_git(path, &["remote", "add", "origin", &test_repo.knot_url()]);
 
     let knope_toml = format!(
         r#"[package]
@@ -440,6 +444,10 @@ async fn tangled_bad_app_password_leaves_nothing_behind() {
         !succeeded,
         "knope release should fail with a bad app password:\n{log}"
     );
+    assert!(
+        log.contains("tangled::login"),
+        "knope release should fail at login, after tagging:\n{log}"
+    );
     assert!(!local_tag, "{TAG} was left behind locally");
     assert_eq!(remote_tag["error"], "RefNotFound", "{remote_tag}");
 }
@@ -453,17 +461,13 @@ async fn tangled_failed_push_rolls_back_uploaded_artifacts() {
     let test_repo = TestRepo::connect(&env).await;
     let dir = set_up(&env, &test_repo).await;
 
-    // With no remote pointing at the test repo, knope uploads the asset, then fails to find
-    // where to push the tag (`tangled::no_matching_remote`).
+    // The tokenless knot URL still names the repo, but git has no credentials for it (and no
+    // helper to ask), so knope uploads the asset and then fails to push the tag (`git::push`).
     assert_git(
         dir.path(),
-        &[
-            "remote",
-            "set-url",
-            "origin",
-            "https://example.invalid/knope.git",
-        ],
+        &["remote", "set-url", "origin", &test_repo.knot_url()],
     );
+    assert_git(dir.path(), &["config", "credential.helper", ""]);
     let (succeeded, log) = run_knope(dir.path(), &env, &env.app_password);
     let local_tag = has_local_tag(dir.path());
     let artifacts = test_repo.test_artifacts().await;
@@ -472,8 +476,8 @@ async fn tangled_failed_push_rolls_back_uploaded_artifacts() {
 
     assert!(!succeeded, "knope release should fail:\n{log}");
     assert!(
-        log.contains("tangled::no_matching_remote"),
-        "knope release should fail at the remote match, after uploading:\n{log}"
+        log.contains("git::push"),
+        "knope release should fail at the push, after uploading:\n{log}"
     );
     assert!(!local_tag, "{TAG} was left behind locally");
     assert!(

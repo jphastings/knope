@@ -41,7 +41,8 @@ pub(crate) async fn create_release(
     }
 }
 
-/// Tag, upload the assets, then push the tag; if any of that fails, undo what was done.
+/// Tag, upload the assets, then push the tag to the repo's remote; if any of that fails, undo
+/// what was done.
 async fn publish(
     name: &str,
     tag: &str,
@@ -61,7 +62,7 @@ async fn publish(
     let mut created = Vec::new();
     let published = async {
         connection.upload_assets(&oid, assets, &mut created).await?;
-        connection.push(tag, config)
+        git::push_tag(&connection.remote, tag).map_err(Error::from)
     }
     .await;
     if let Err(err) = published {
@@ -82,11 +83,12 @@ fn delete_local_tag(tag: &str) {
     }
 }
 
-/// A logged-in client and the repo it publishes to.
+/// A logged-in client, the repo it publishes to, and the Git remote that points at that repo.
 struct Connection {
     client: Client,
     session: api::Session,
     repo: RepoIdentity,
+    remote: String,
 }
 
 impl Connection {
@@ -112,17 +114,26 @@ impl Connection {
         let knot = repo.knot.ok_or_else(|| Error::NoKnot {
             repo: format!("{owner}/{}", config.repo),
         })?;
+        let repo = RepoIdentity {
+            owner_did: actor.did,
+            owner_handle: actor.handle,
+            repo: config.repo.clone(),
+            repo_did: repo.did,
+            knot,
+        };
+        let (remote, _) = git::remotes()
+            .into_iter()
+            .find(|(_, url)| parse_remote(url).is_some_and(|remote| repo.matches(&remote)))
+            .ok_or_else(|| Error::NoMatchingRemote {
+                owner,
+                repo: config.repo.clone(),
+            })?;
         let (session, client) = log_in(state).await?;
         Ok(Self {
             client,
             session,
-            repo: RepoIdentity {
-                owner_did: actor.did,
-                owner_handle: actor.handle,
-                repo: config.repo.clone(),
-                repo_did: repo.did,
-                knot,
-            },
+            repo,
+            remote,
         })
     }
 
@@ -153,7 +164,7 @@ impl Connection {
             let blob = api::upload_blob(&self.client, &self.repo.knot, &token, bytes)
                 .await
                 .map_err(|err| match err {
-                    api::Error::Rejected { message } => Error::AssetRejected {
+                    api::Error::TooLarge { message } => Error::AssetRejected {
                         name: name.clone(),
                         message,
                     },
@@ -172,18 +183,6 @@ impl Connection {
                 .await?,
             );
         }
-        Ok(())
-    }
-
-    fn push(&self, tag: &str, config: &config::Tangled) -> Result<(), Error> {
-        let (remote, _) = git::remotes()
-            .into_iter()
-            .find(|(_, url)| parse_remote(url).is_some_and(|remote| self.repo.matches(&remote)))
-            .ok_or_else(|| Error::NoMatchingRemote {
-                owner: config.owner.to_string(),
-                repo: config.repo.clone(),
-            })?;
-        git::push_tag(&remote, tag)?;
         Ok(())
     }
 
@@ -334,7 +333,10 @@ pub(crate) enum Error {
     )]
     RepoNotFound { owner: String, repo: String },
     #[error("Tangled doesn't say which knot hosts {repo}")]
-    #[diagnostic(code(tangled::no_knot))]
+    #[diagnostic(
+        code(tangled::no_knot),
+        help("Tangled has no knot recorded for this repo; check the repo on tangled.org.")
+    )]
     NoKnot { repo: String },
     #[error("No Git remote points at {owner}/{repo} on Tangled")]
     #[diagnostic(
@@ -343,10 +345,10 @@ pub(crate) enum Error {
         url("https://knope.tech/reference/config-file/tangled/")
     )]
     NoMatchingRemote { owner: String, repo: String },
-    #[error("Tangled rejected the asset {name}: {message}")]
+    #[error("Tangled refused the asset {name} as too large: {message}")]
     #[diagnostic(
         code(tangled::asset_rejected),
-        help("The host may limit upload size; try compressing the asset.")
+        help("The host limits upload size; try compressing the asset.")
     )]
     AssetRejected { name: String, message: String },
 }
