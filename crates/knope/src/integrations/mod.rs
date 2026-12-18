@@ -1,8 +1,8 @@
 pub mod git;
 pub mod gitea;
 pub mod github;
-pub mod tangled;
 pub(crate) mod http;
+pub mod tangled;
 
 use http::ApiRequestError;
 use serde::{Deserialize, Serialize};

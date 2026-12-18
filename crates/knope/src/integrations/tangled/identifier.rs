@@ -103,7 +103,9 @@ mod tests {
             Identifier::Handle("alice.example.com".into())
         );
         assert_eq!(
-            "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa".parse::<Identifier>().unwrap(),
+            "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa"
+                .parse::<Identifier>()
+                .unwrap(),
             Identifier::Did("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa".into())
         );
         assert_eq!(
@@ -137,7 +139,10 @@ mod tests {
             "did:key:z6Mkexample",
             "did:web:",
         ] {
-            assert!(bad.parse::<Identifier>().is_err(), "{bad:?} should be rejected");
+            assert!(
+                bad.parse::<Identifier>().is_err(),
+                "{bad:?} should be rejected"
+            );
         }
     }
 }
