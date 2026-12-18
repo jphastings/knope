@@ -200,12 +200,18 @@ pub(crate) async fn release(state: RunType<State>) -> Result<RunType<State>, Err
     let gitea_config = state.gitea_config.as_ref();
     let tangled_config = state.tangled_config.as_ref();
     if tangled_config.is_some() {
-        for assets in state
-            .packages
-            .iter()
-            .filter_map(|package| package.assets.as_ref())
-        {
-            tangled_api::check_assets(assets)?;
+        for action in &state.pending_actions {
+            let Action::CreateRelease(release) = action else {
+                continue;
+            };
+            let assets = state
+                .packages
+                .iter()
+                .find(|package| package.name() == &release.package_name)
+                .and_then(|package| package.assets.as_ref());
+            if let Some(assets) = assets {
+                tangled_api::check_assets(assets)?;
+            }
         }
     }
     for action in state.pending_actions.drain(..) {

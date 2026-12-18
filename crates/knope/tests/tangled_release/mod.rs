@@ -6,4 +6,5 @@ mod no_changelog;
 mod no_previous_tag;
 mod release_assets;
 mod simple;
+mod unreleased_package_assets_not_checked;
 mod version_go_mod;
