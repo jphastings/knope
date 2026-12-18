@@ -1,6 +1,7 @@
 pub mod git;
 pub mod gitea;
 pub mod github;
+pub mod tangled;
 pub(crate) mod http;
 
 use http::ApiRequestError;
