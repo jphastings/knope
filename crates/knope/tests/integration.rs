@@ -1,4 +1,4 @@
-//! Integration tests that exercise Knope workflows against real GitHub and Gitea APIs.
+//! Integration tests that exercise Knope workflows against real GitHub, Gitea and Tangled APIs.
 //!
 //! These tests are `#[ignore]`d by default and only run in dedicated CI jobs
 //! where the required secrets (tokens, repo config) are available.
@@ -18,9 +18,17 @@
 //! - `KNOPE_INTEGRATION_GITEA_HOST`  — Gitea instance URL (e.g. `https://codeberg.org`)
 //! - `KNOPE_INTEGRATION_GITEA_OWNER` — Owner of the test repository
 //! - `KNOPE_INTEGRATION_GITEA_REPO`  — Name of the test repository
+//!
+//! **Tangled tests** (these push a branch, a tag and artifacts to a public test repository):
+//! - `KNOPE_INTEGRATION_TANGLED_IDENTIFIER`   — Handle or DID of an account that can push to
+//!   the test repository
+//! - `KNOPE_INTEGRATION_TANGLED_APP_PASSWORD` — An app password for that account
+//! - `KNOPE_INTEGRATION_TANGLED_OWNER`        — Owner (handle or DID) of the test repository
+//! - `KNOPE_INTEGRATION_TANGLED_REPO`         — Name of the test repository
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod integration_gitea;
 mod integration_github;
 mod integration_helpers;
+mod integration_tangled;

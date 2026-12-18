@@ -40,6 +40,8 @@ pub(crate) enum Error {
         activity: &'static str,
         message: String,
     },
+    #[error("Tangled rejected the upload: {message}")]
+    Rejected { message: String },
     #[error(transparent)]
     #[diagnostic(transparent)]
     AppConfig(#[from] app_config::Error),
@@ -211,9 +213,15 @@ pub(crate) async fn resolve_actor(
     Ok(Actor {
         did: body.actor.did,
         handle: body.actor.handle,
-        pds: body.actor.pds,
+        pds: body.actor.pds.as_deref().map(pds_base),
         repo,
     })
+}
+
+/// The PDS URL ready for `/xrpc/…` paths: some PDSes are reported with a trailing slash, and a
+/// doubled slash gets a 404.
+fn pds_base(pds: &str) -> String {
+    pds.trim_end_matches('/').to_string()
 }
 
 pub(crate) async fn create_session(
@@ -286,7 +294,18 @@ pub(crate) async fn upload_blob(
         .body(bytes)
         .send()
         .await;
-    let response = check(response, ACTIVITY).await?;
+    let response = check(response, ACTIVITY).await.map_err(|failure| {
+        if matches!(
+            failure.status,
+            Some(StatusCode::PAYLOAD_TOO_LARGE | StatusCode::BAD_REQUEST)
+        ) {
+            Error::Rejected {
+                message: failure.error.err,
+            }
+        } else {
+            failure.into()
+        }
+    })?;
 
     Ok(read_json::<BlobBody>(response, ACTIVITY).await?.blob)
 }
@@ -426,6 +445,18 @@ mod tests {
                 "artifact": blob,
                 "createdAt": "2026-01-01T00:00:00Z",
             })
+        );
+    }
+
+    #[test]
+    fn pds_base_drops_trailing_slashes() {
+        assert_eq!(
+            pds_base("https://pds.example.com/"),
+            "https://pds.example.com"
+        );
+        assert_eq!(
+            pds_base("https://pds.example.com"),
+            "https://pds.example.com"
         );
     }
 

@@ -2,6 +2,7 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     env::current_dir,
     path::Path,
+    process::Command,
     str::FromStr,
 };
 
@@ -129,6 +130,12 @@ enum ErrorKind {
         )
     )]
     NoCommitter(git2::Error),
+    #[error("Could not push to the remote {remote}: {stderr}")]
+    #[diagnostic(
+        code(git::push),
+        help("Check the remote's credentials: knope pushes with your normal Git setup.")
+    )]
+    Push { remote: String, stderr: String },
 }
 
 /// Rebase the current branch onto the selected one.
@@ -465,18 +472,40 @@ pub(crate) fn create_tag(name: RunType<&str>) -> Result<(), Error> {
             info!("Would create Git tag {name}");
             Ok(())
         }
-        RunType::Real(name) => {
-            let repo = Repository::open(current_dir().map_err(ErrorKind::CurrentDirectory)?)?;
+        RunType::Real(name) => create_annotated_tag(name, "").map(|_| ()),
+    }
+}
 
-            let head = repo.head()?;
-            let head_commit = head.peel_to_commit()?;
+/// Tag `HEAD`, returning the oid of the new tag object.
+pub(crate) fn create_annotated_tag(name: &str, message: &str) -> Result<String, Error> {
+    let repo = Repository::open(current_dir().map_err(ErrorKind::CurrentDirectory)?)?;
+    let head_commit = repo.head()?.peel_to_commit()?;
+    let signature = repo.signature().map_err(ErrorKind::NoCommitter)?;
+    let oid = repo.tag(name, &head_commit.into_object(), &signature, message, false)?;
+    Ok(oid.to_string())
+}
 
-            let signature = repo.signature().map_err(ErrorKind::NoCommitter)?;
+pub(crate) fn delete_tag(name: &str) -> Result<(), Error> {
+    let repo = Repository::open(current_dir().map_err(ErrorKind::CurrentDirectory)?)?;
+    repo.tag_delete(name)?;
+    Ok(())
+}
 
-            repo.tag(name, &head_commit.into_object(), &signature, "", false)?;
-
-            Ok(())
-        }
+/// Push one tag with the `git` CLI, so the user's usual credentials (SSH agent, credential
+/// helpers) apply.
+pub(crate) fn push_tag(remote: &str, tag: &str) -> Result<(), Error> {
+    let push_error = |stderr: String| ErrorKind::Push {
+        remote: remote.to_string(),
+        stderr,
+    };
+    let output = Command::new("git")
+        .args(["push", remote, &format!("refs/tags/{tag}")])
+        .output()
+        .map_err(|err| push_error(err.to_string()))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(push_error(String::from_utf8_lossy(&output.stderr).trim().to_string()).into())
     }
 }
 

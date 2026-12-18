@@ -89,6 +89,10 @@ run = "cargo test --test integration -- --ignored integration_github"
 description = "Run Gitea integration tests (requires KNOPE_INTEGRATION_GITEA_* env vars)"
 run = "cargo test --test integration -- --ignored integration_gitea"
 
+[tasks.integration-test-tangled]
+description = "Run Tangled integration tests (requires KNOPE_INTEGRATION_TANGLED_* env vars)"
+run = "cargo test --test integration -- --ignored integration_tangled"
+
 [tasks.integration-test]
 description = "Run all integration tests (requires all KNOPE_INTEGRATION_* env vars)"
 run = "cargo test --test integration -- --ignored"

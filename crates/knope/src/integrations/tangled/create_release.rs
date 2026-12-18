@@ -1,22 +1,28 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, time::Duration};
 
 use knope_config::{AssetNameError, Assets};
 use miette::Diagnostic;
 use relative_path::RelativePathBuf;
-use tracing::info;
+use tracing::{info, warn};
 
 use super::{
-    api,
-    remote::{names_repo, parse_remote},
+    api, log_in,
+    remote::{RepoIdentity, names_repo, parse_remote},
     tag_message,
 };
 use crate::{
-    config,
-    integrations::{git, resolve_assets},
+    app_config, config,
+    integrations::{
+        git,
+        http::{Client, http_client},
+        resolve_assets,
+    },
     state::{self, RunType},
 };
 
 const MAX_ARTIFACT_BYTES: u64 = 50 * 1024 * 1024;
+const TAG_CHECK_INTERVAL: Duration = Duration::from_secs(3);
+const TAG_CHECK_ATTEMPTS: u32 = 10;
 
 pub(crate) async fn create_release(
     name: &str,
@@ -31,7 +37,183 @@ pub(crate) async fn create_release(
             dry_run(name, tag, notes, assets, config)?;
             Ok(state)
         }
-        RunType::Real(_) => Err(Error::RealRunNotImplemented),
+        RunType::Real(state) => publish(name, tag, notes, assets, state, config).await,
+    }
+}
+
+/// Tag, upload the assets, then push the tag; if any of that fails, undo what was done.
+async fn publish(
+    name: &str,
+    tag: &str,
+    notes: &str,
+    assets: Option<&Assets>,
+    state: state::Tangled,
+    config: &config::Tangled,
+) -> Result<state::Tangled, Error> {
+    let oid = git::create_annotated_tag(tag, &tag_message(name, notes))?;
+    let connection = match Connection::open(state, config).await {
+        Ok(connection) => connection,
+        Err(err) => {
+            delete_local_tag(tag);
+            return Err(err);
+        }
+    };
+    let mut created = Vec::new();
+    let published = async {
+        connection.upload_assets(&oid, assets, &mut created).await?;
+        connection.push(tag, config)
+    }
+    .await;
+    if let Err(err) = published {
+        connection.delete_artifacts(&created).await;
+        delete_local_tag(tag);
+        return Err(err);
+    }
+    connection.wait_for_tag(tag).await;
+    Ok(state::Tangled::LoggedIn {
+        session: connection.session,
+        client: connection.client,
+    })
+}
+
+fn delete_local_tag(tag: &str) {
+    if let Err(err) = git::delete_tag(tag) {
+        warn!("Could not delete the local tag {tag}; delete it before releasing again: {err}");
+    }
+}
+
+/// A logged-in client and the repo it publishes to.
+struct Connection {
+    client: Client,
+    session: api::Session,
+    repo: RepoIdentity,
+}
+
+impl Connection {
+    async fn open(state: state::Tangled, config: &config::Tangled) -> Result<Self, Error> {
+        let owner = config.owner.to_string();
+        let repo_not_found = || Error::RepoNotFound {
+            owner: owner.clone(),
+            repo: config.repo.clone(),
+        };
+        let client = match &state {
+            state::Tangled::LoggedIn { client, .. } => client.clone(),
+            state::Tangled::New => {
+                http_client(None).map_err(|err| api::Error::from(app_config::Error::from(err)))?
+            }
+        };
+        let actor = api::resolve_actor(&client, &owner, Some(&config.repo))
+            .await
+            .map_err(|err| match err {
+                api::Error::NotFound { .. } => repo_not_found(),
+                err => err.into(),
+            })?;
+        let repo = actor.repo.ok_or_else(repo_not_found)?;
+        let knot = repo.knot.ok_or_else(|| Error::NoKnot {
+            repo: format!("{owner}/{}", config.repo),
+        })?;
+        let (session, client) = log_in(state).await?;
+        Ok(Self {
+            client,
+            session,
+            repo: RepoIdentity {
+                owner_did: actor.did,
+                owner_handle: actor.handle,
+                repo: config.repo.clone(),
+                repo_did: repo.did,
+                knot,
+            },
+        })
+    }
+
+    /// A fresh token for one call to the repo's knot.
+    async fn token(&self, lxm: &str) -> Result<String, api::Error> {
+        api::service_token(&self.client, &self.session, &self.repo.repo_did, lxm).await
+    }
+
+    /// Attach each asset to the tag object `oid`, recording each artifact's at-uri in `created`.
+    async fn upload_assets(
+        &self,
+        oid: &str,
+        assets: Option<&Assets>,
+        created: &mut Vec<String>,
+    ) -> Result<(), Error> {
+        let Some(assets) = assets else {
+            return Ok(());
+        };
+        for asset in resolve_assets::<Error>(assets)? {
+            let name = asset.name()?;
+            let bytes = std::fs::read(asset.path.to_path("")).map_err(|source| {
+                Error::CouldNotReadAssetFile {
+                    path: asset.path.clone(),
+                    source,
+                }
+            })?;
+            let token = self.token("com.atproto.repo.uploadBlob").await?;
+            let blob = api::upload_blob(&self.client, &self.repo.knot, &token, bytes)
+                .await
+                .map_err(|err| match err {
+                    api::Error::Rejected { message } => Error::AssetRejected {
+                        name: name.clone(),
+                        message,
+                    },
+                    err => err.into(),
+                })?;
+            let token = self.token("com.atproto.repo.createRecord").await?;
+            let record = api::ArtifactRecord::new(oid, &name, &blob, api::now_rfc3339()?);
+            created.push(
+                api::create_artifact(
+                    &self.client,
+                    &self.repo.knot,
+                    &token,
+                    &self.repo.repo_did,
+                    &record,
+                )
+                .await?,
+            );
+        }
+        Ok(())
+    }
+
+    fn push(&self, tag: &str, config: &config::Tangled) -> Result<(), Error> {
+        let (remote, _) = git::remotes()
+            .into_iter()
+            .find(|(_, url)| parse_remote(url).is_some_and(|remote| self.repo.matches(&remote)))
+            .ok_or_else(|| Error::NoMatchingRemote {
+                owner: config.owner.to_string(),
+                repo: config.repo.clone(),
+            })?;
+        git::push_tag(&remote, tag)?;
+        Ok(())
+    }
+
+    async fn delete_artifacts(&self, created: &[String]) {
+        for at_uri in created {
+            let deleted = async {
+                let token = self.token("com.atproto.repo.deleteRecord").await?;
+                api::delete_record(&self.client, &self.repo.knot, &token, at_uri).await
+            }
+            .await;
+            if let Err(err) = deleted {
+                warn!("Could not delete the Tangled artifact {at_uri}; delete it by hand: {err}");
+            }
+        }
+    }
+
+    async fn wait_for_tag(&self, tag: &str) {
+        for _ in 0..TAG_CHECK_ATTEMPTS {
+            match api::tag_visible(&self.client, &self.repo.repo_did, tag).await {
+                Ok(true) => return,
+                Ok(false) => tokio::time::sleep(TAG_CHECK_INTERVAL).await,
+                Err(err) => {
+                    warn!("Could not check that Tangled shows tag {tag}: {err}");
+                    return;
+                }
+            }
+        }
+        warn!(
+            "Tag {tag} is on Tangled but the web UI hasn't picked it up yet; any push to the repo will make it re-fetch"
+        );
     }
 }
 
@@ -139,7 +321,29 @@ pub(crate) enum Error {
     #[error(transparent)]
     #[diagnostic(transparent)]
     Git(#[from] git::Error),
-    #[error("Releasing to Tangled is not implemented yet")]
-    #[diagnostic(code(tangled::real_run_not_implemented))]
-    RealRunNotImplemented,
+    #[error("Could not find the repo {owner}/{repo} on Tangled")]
+    #[diagnostic(
+        code(tangled::repo_not_found),
+        help(
+            "Check the `[tangled]` owner and repo in your knope config. Private repos aren't supported yet."
+        ),
+        url("https://knope.tech/reference/config-file/tangled/")
+    )]
+    RepoNotFound { owner: String, repo: String },
+    #[error("Tangled doesn't say which knot hosts {repo}")]
+    #[diagnostic(code(tangled::no_knot))]
+    NoKnot { repo: String },
+    #[error("No Git remote points at {owner}/{repo} on Tangled")]
+    #[diagnostic(
+        code(tangled::no_matching_remote),
+        help("Add a remote such as `https://tangled.org/{owner}/{repo}`."),
+        url("https://knope.tech/reference/config-file/tangled/")
+    )]
+    NoMatchingRemote { owner: String, repo: String },
+    #[error("Tangled rejected the asset {name}: {message}")]
+    #[diagnostic(
+        code(tangled::asset_rejected),
+        help("The host may limit upload size; try compressing the asset.")
+    )]
+    AssetRejected { name: String, message: String },
 }

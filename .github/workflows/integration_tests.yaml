@@ -64,6 +64,34 @@ jobs:
           KNOPE_INTEGRATION_GITEA_OWNER: ${{ secrets.INTEGRATION_GITEA_OWNER }}
           KNOPE_INTEGRATION_GITEA_REPO: ${{ secrets.INTEGRATION_GITEA_REPO }}
         run: mise run integration-test-gitea
+
+  tangled-integration:
+    name: Tangled Integration Tests
+    strategy:
+      max-parallel: 1
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    environment: integration-tests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions-rust-lang/setup-rust-toolchain@46268bd060767258de96ed93c1251119784f2ab6 # v1.16
+
+      - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+        with:
+          install: false
+
+      - name: Run Tangled integration tests
+        env:
+          KNOPE_INTEGRATION_TANGLED_IDENTIFIER: ${{ secrets.INTEGRATION_TANGLED_IDENTIFIER }}
+          KNOPE_INTEGRATION_TANGLED_APP_PASSWORD: ${{ secrets.INTEGRATION_TANGLED_APP_PASSWORD }}
+          KNOPE_INTEGRATION_TANGLED_OWNER: ${{ secrets.INTEGRATION_TANGLED_OWNER }}
+          KNOPE_INTEGRATION_TANGLED_REPO: ${{ secrets.INTEGRATION_TANGLED_REPO }}
+        run: mise run integration-test-tangled
+
   codeberg-integration:
     name: Codeberg Integration Tests
     strategy:
