@@ -72,15 +72,15 @@ fn assert_git(dir: &Path, args: &[&str]) {
     );
 }
 
-/// Add a git remote without including the URL in any panic message, so that
+/// Set `origin`'s URL without including it in any panic message, so that
 /// tokens embedded in the URL are not leaked into test logs.
 fn set_git_remote(dir: &Path, remote_url: &str) {
     let output = Command::new("git")
-        .args(["remote", "add", "origin", remote_url])
+        .args(["remote", "set-url", "origin", remote_url])
         .current_dir(dir)
         .output()
-        .expect("Failed to run git remote add");
-    assert!(output.status.success(), "git remote add failed");
+        .expect("Failed to run git remote set-url");
+    assert!(output.status.success(), "git remote set-url failed");
 }
 
 /// Send a request and return its JSON body, panicking (without the body, which may hold a token)
@@ -181,20 +181,24 @@ impl TestRepo {
             .to_string()
     }
 
-    /// A remote that pushes to the knot with a service-auth token, so the test needs only the app
-    /// password. It lasts long enough to push the branch, release, and delete the tag.
-    async fn push_url(&self) -> String {
+    /// Point `origin` at the knot with a fresh push token, so the test needs only the app password.
+    /// Call it before every push.
+    async fn refresh_origin(&self, dir: &Path) {
+        // The knot refuses push tokens that live over 300 s; leave room for clock skew.
         let token = self
             .service_token(
                 &format!("did:web:{}", self.knot),
                 "org.tangled.git.receivePack",
-                600,
+                240,
             )
             .await;
-        format!(
-            "https://x-tangled-token:{token}@{}/{}",
-            self.knot, self.repo_did
-        )
+        set_git_remote(
+            dir,
+            &format!(
+                "https://x-tangled-token:{token}@{}/{}",
+                self.knot, self.repo_did
+            ),
+        );
     }
 
     /// The test asset's artifact records: their at-uris and subject oids.
@@ -251,6 +255,7 @@ impl TestRepo {
             )
             .await;
         }
+        self.refresh_origin(dir).await;
         // Fails when there's no remote tag, which is fine.
         git(dir, &["push", "origin", &format!(":refs/tags/{TAG}")]);
     }
@@ -297,7 +302,8 @@ async fn set_up(env: &TangledEnv, test_repo: &TestRepo) -> tempfile::TempDir {
         &["config", "user.email", "integration-test@knope.dev"],
     );
     assert_git(path, &["config", "user.name", "Knope Integration Test"]);
-    set_git_remote(path, &test_repo.push_url().await);
+    let tokenless_url = format!("https://{}/{}", test_repo.knot, test_repo.repo_did);
+    assert_git(path, &["remote", "add", "origin", &tokenless_url]);
 
     let knope_toml = format!(
         r#"[package]
@@ -337,11 +343,19 @@ repo = "{repo}"
     assert_git(path, &["commit", "-m", "chore: release"]);
 
     test_repo.clean_up(path).await;
+    test_repo.refresh_origin(path).await;
     push_branch(path, BRANCH);
     dir
 }
 
-fn run_knope(dir: &Path, env: &TangledEnv, app_password: &str) -> (bool, String) {
+/// Run `knope release`, with a fresh push token in case it pushes.
+async fn run_knope(
+    dir: &Path,
+    env: &TangledEnv,
+    test_repo: &TestRepo,
+    app_password: &str,
+) -> (bool, String) {
+    test_repo.refresh_origin(dir).await;
     let output = Command::new(env!("CARGO_BIN_EXE_knope"))
         .current_dir(dir)
         .env("TANGLED_IDENTIFIER", &env.identifier)
@@ -368,7 +382,7 @@ async fn tangled_release_workflow() {
     let test_repo = TestRepo::connect(&env).await;
     let dir = set_up(&env, &test_repo).await;
 
-    let (succeeded, log) = run_knope(dir.path(), &env, &env.app_password);
+    let (succeeded, log) = run_knope(dir.path(), &env, &test_repo, &env.app_password).await;
     let (status, tag) = test_repo.wait_for_ref().await;
     let artifacts = test_repo.test_artifacts().await;
     test_repo.clean_up(dir.path()).await;
@@ -396,7 +410,7 @@ async fn tangled_bad_app_password_leaves_nothing_behind() {
     let test_repo = TestRepo::connect(&env).await;
     let dir = set_up(&env, &test_repo).await;
 
-    let (succeeded, log) = run_knope(dir.path(), &env, "bad-password");
+    let (succeeded, log) = run_knope(dir.path(), &env, &test_repo, "bad-password").await;
     let local_tags =
         String::from_utf8_lossy(&git(dir.path(), &["tag", "--list"]).stdout).into_owned();
     let (_, remote_tag) = test_repo.get_ref().await;
