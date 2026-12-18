@@ -131,12 +131,12 @@ impl Connection {
         api::service_token(&self.client, &self.session, &self.repo.repo_did, lxm).await
     }
 
-    /// Attach each asset to the tag object `oid`, recording each artifact's at-uri in `created`.
+    /// Attach each asset to the tag object `oid`, recording each artifact in `created`.
     async fn upload_assets(
         &self,
         oid: &str,
         assets: Option<&Assets>,
-        created: &mut Vec<String>,
+        created: &mut Vec<api::CreatedRecord>,
     ) -> Result<(), Error> {
         let Some(assets) = assets else {
             return Ok(());
@@ -187,15 +187,18 @@ impl Connection {
         Ok(())
     }
 
-    async fn delete_artifacts(&self, created: &[String]) {
-        for at_uri in created {
+    async fn delete_artifacts(&self, created: &[api::CreatedRecord]) {
+        for record in created {
             let deleted = async {
                 let token = self.token("com.atproto.repo.deleteRecord").await?;
-                api::delete_record(&self.client, &self.repo.knot, &token, at_uri).await
+                api::delete_record(&self.client, &self.repo.knot, &token, record).await
             }
             .await;
             if let Err(err) = deleted {
-                warn!("Could not delete the Tangled artifact {at_uri}; delete it by hand: {err}");
+                warn!(
+                    "Could not delete the Tangled artifact {}; delete it by hand: {err}",
+                    record.uri
+                );
             }
         }
     }

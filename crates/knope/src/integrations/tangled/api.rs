@@ -141,9 +141,11 @@ struct BlobBody {
     blob: Value,
 }
 
-#[derive(Deserialize)]
-struct UriBody {
-    uri: String,
+/// A record written to a knot; deleting it needs both.
+#[derive(Debug, Deserialize)]
+pub(crate) struct CreatedRecord {
+    pub(crate) uri: String,
+    pub(crate) cid: String,
 }
 
 #[derive(Clone, Debug)]
@@ -316,7 +318,7 @@ pub(crate) async fn create_artifact(
     token: &str,
     repo_did: &str,
     record: &ArtifactRecord<'_>,
-) -> Result<String, Error> {
+) -> Result<CreatedRecord, Error> {
     const ACTIVITY: &str = "recording a release asset";
     let response = client
         .post(format!("https://{knot}/xrpc/com.atproto.repo.createRecord"))
@@ -330,16 +332,17 @@ pub(crate) async fn create_artifact(
         .await;
     let response = check(response, ACTIVITY).await?;
 
-    Ok(read_json::<UriBody>(response, ACTIVITY).await?.uri)
+    read_json(response, ACTIVITY).await
 }
 
 pub(crate) async fn delete_record(
     client: &Client,
     knot: &str,
     token: &str,
-    at_uri: &str,
+    record: &CreatedRecord,
 ) -> Result<(), Error> {
     const ACTIVITY: &str = "deleting a release asset";
+    let at_uri = &record.uri;
     let mut parts = at_uri.strip_prefix("at://").unwrap_or_default().split('/');
     let (Some(repo), Some(collection), Some(rkey)) = (parts.next(), parts.next(), parts.next())
     else {
@@ -351,7 +354,13 @@ pub(crate) async fn delete_record(
     let response = client
         .post(format!("https://{knot}/xrpc/com.atproto.repo.deleteRecord"))
         .bearer_auth(token)
-        .json(&serde_json::json!({"repo": repo, "collection": collection, "rkey": rkey}))
+        // Knots refuse a delete without `swapRecord`.
+        .json(&serde_json::json!({
+            "repo": repo,
+            "collection": collection,
+            "rkey": rkey,
+            "swapRecord": record.cid,
+        }))
         .send()
         .await;
     check(response, ACTIVITY).await?;

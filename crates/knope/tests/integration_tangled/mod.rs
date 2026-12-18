@@ -83,18 +83,37 @@ fn set_git_remote(dir: &Path, remote_url: &str) {
     assert!(output.status.success(), "git remote set-url failed");
 }
 
-/// Send a request and return its JSON body, panicking (without the body, which may hold a token)
-/// if it fails.
+/// Send a request and return its JSON body. A panic shows an error response's body, but never a
+/// successful one's, which may hold a token.
 async fn json(request: reqwest::RequestBuilder, what: &str) -> Value {
-    request
+    let response = request
         .send()
         .await
-        .unwrap_or_else(|err| panic!("{what} failed: {err}"))
-        .error_for_status()
-        .unwrap_or_else(|err| panic!("{what} was refused: {err}"))
-        .json()
+        .unwrap_or_else(|err| panic!("{what} failed: {err}"));
+    let status = response.status();
+    let body = response
+        .text()
         .await
+        .unwrap_or_else(|err| panic!("{what} gave an unreadable body: {err}"));
+    assert!(
+        status.is_success(),
+        "{what} was refused with {status}: {body}"
+    );
+    serde_json::from_str(&body)
         .unwrap_or_else(|err| panic!("{what} returned unexpected JSON: {err}"))
+}
+
+fn has_local_tag(dir: &Path) -> bool {
+    String::from_utf8_lossy(&git(dir, &["tag", "--list"]).stdout)
+        .lines()
+        .any(|tag| tag == TAG)
+}
+
+#[derive(Debug)]
+struct Artifact {
+    uri: String,
+    cid: String,
+    subject_oid: String,
 }
 
 async fn resolve_actor(client: &Client, identifier: &str, repo: Option<&str>) -> Value {
@@ -201,8 +220,8 @@ impl TestRepo {
         );
     }
 
-    /// The test asset's artifact records: their at-uris and subject oids.
-    async fn test_artifacts(&self) -> Vec<(String, String)> {
+    /// The test asset's artifact records.
+    async fn test_artifacts(&self) -> Vec<Artifact> {
         // shortcut: reads one page of 100 records; follow `cursor` if the test repo collects more.
         let body = json(
             self.client
@@ -225,17 +244,22 @@ impl TestRepo {
             .filter(|record| record["value"]["name"] == ASSET)
             .map(|record| {
                 let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
-                (
-                    text(&record["uri"]),
-                    text(&record["value"]["subject"]["oid"]),
-                )
+                Artifact {
+                    uri: text(&record["uri"]),
+                    cid: text(&record["cid"]),
+                    subject_oid: text(&record["value"]["subject"]["oid"]),
+                }
             })
             .collect()
     }
 
     async fn clean_up(&self, dir: &Path) {
-        for (uri, _) in self.test_artifacts().await {
-            let rkey = uri.rsplit('/').next().expect("artifact URI has no rkey");
+        for artifact in self.test_artifacts().await {
+            let rkey = artifact
+                .uri
+                .rsplit('/')
+                .next()
+                .expect("artifact URI has no rkey");
             let token = self
                 .service_token(&self.repo_did, "com.atproto.repo.deleteRecord", 60)
                 .await;
@@ -250,6 +274,7 @@ impl TestRepo {
                         "repo": self.repo_did,
                         "collection": ARTIFACT_COLLECTION,
                         "rkey": rkey,
+                        "swapRecord": artifact.cid,
                     })),
                 "deleteRecord",
             )
@@ -348,14 +373,7 @@ repo = "{repo}"
     dir
 }
 
-/// Run `knope release`, with a fresh push token in case it pushes.
-async fn run_knope(
-    dir: &Path,
-    env: &TangledEnv,
-    test_repo: &TestRepo,
-    app_password: &str,
-) -> (bool, String) {
-    test_repo.refresh_origin(dir).await;
+fn run_knope(dir: &Path, env: &TangledEnv, app_password: &str) -> (bool, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_knope"))
         .current_dir(dir)
         .env("TANGLED_IDENTIFIER", &env.identifier)
@@ -382,7 +400,8 @@ async fn tangled_release_workflow() {
     let test_repo = TestRepo::connect(&env).await;
     let dir = set_up(&env, &test_repo).await;
 
-    let (succeeded, log) = run_knope(dir.path(), &env, &test_repo, &env.app_password).await;
+    test_repo.refresh_origin(dir.path()).await;
+    let (succeeded, log) = run_knope(dir.path(), &env, &env.app_password);
     let (status, tag) = test_repo.wait_for_ref().await;
     let artifacts = test_repo.test_artifacts().await;
     test_repo.clean_up(dir.path()).await;
@@ -396,7 +415,7 @@ async fn tangled_release_workflow() {
     assert!(
         artifacts
             .iter()
-            .any(|(_, subject_oid)| !oid.is_empty() && subject_oid == oid),
+            .any(|artifact| !oid.is_empty() && artifact.subject_oid == oid),
         "no {ASSET} artifact on the tag object {oid}: {artifacts:?}"
     );
 }
@@ -410,9 +429,10 @@ async fn tangled_bad_app_password_leaves_nothing_behind() {
     let test_repo = TestRepo::connect(&env).await;
     let dir = set_up(&env, &test_repo).await;
 
-    let (succeeded, log) = run_knope(dir.path(), &env, &test_repo, "bad-password").await;
-    let local_tags =
-        String::from_utf8_lossy(&git(dir.path(), &["tag", "--list"]).stdout).into_owned();
+    // A fresh token, so that a push knope shouldn't make couldn't fail for an expired one.
+    test_repo.refresh_origin(dir.path()).await;
+    let (succeeded, log) = run_knope(dir.path(), &env, "bad-password");
+    let local_tag = has_local_tag(dir.path());
     let (_, remote_tag) = test_repo.get_ref().await;
     test_repo.clean_up(dir.path()).await;
 
@@ -420,9 +440,45 @@ async fn tangled_bad_app_password_leaves_nothing_behind() {
         !succeeded,
         "knope release should fail with a bad app password:\n{log}"
     );
+    assert!(!local_tag, "{TAG} was left behind locally");
+    assert_eq!(remote_tag["error"], "RefNotFound", "{remote_tag}");
+}
+
+/// A release that fails after uploading its asset deletes the artifact and the local tag.
+#[tokio::test]
+#[ignore = "requires external service credentials"]
+async fn tangled_failed_push_rolls_back_uploaded_artifacts() {
+    let _one_at_a_time = TEST_REPO.lock().await;
+    let env = tangled_env();
+    let test_repo = TestRepo::connect(&env).await;
+    let dir = set_up(&env, &test_repo).await;
+
+    // With no remote pointing at the test repo, knope uploads the asset, then fails to find
+    // where to push the tag (`tangled::no_matching_remote`).
+    assert_git(
+        dir.path(),
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://example.invalid/knope.git",
+        ],
+    );
+    let (succeeded, log) = run_knope(dir.path(), &env, &env.app_password);
+    let local_tag = has_local_tag(dir.path());
+    let artifacts = test_repo.test_artifacts().await;
+    let (_, remote_tag) = test_repo.get_ref().await;
+    test_repo.clean_up(dir.path()).await;
+
+    assert!(!succeeded, "knope release should fail:\n{log}");
     assert!(
-        !local_tags.lines().any(|tag| tag == TAG),
-        "{TAG} was left behind locally"
+        log.contains("tangled::no_matching_remote"),
+        "knope release should fail at the remote match, after uploading:\n{log}"
+    );
+    assert!(!local_tag, "{TAG} was left behind locally");
+    assert!(
+        artifacts.is_empty(),
+        "uploaded artifacts were left behind: {artifacts:?}"
     );
     assert_eq!(remote_tag["error"], "RefNotFound", "{remote_tag}");
 }
