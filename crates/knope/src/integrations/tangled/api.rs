@@ -8,7 +8,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use super::identifier::InvalidIdentifier;
 use crate::{
     app_config,
-    integrations::http::{ApiRequestError, Client, handle_response},
+    integrations::http::{ApiRequestError, Client},
 };
 
 const SERVICE: &str = "Tangled";
@@ -62,41 +62,35 @@ impl From<Failure> for Error {
     }
 }
 
+/// Like `handle_response`, but keeps the XRPC `error` code, which `handle_response` loses by
+/// consuming the body into a string. Error text matches its format.
 async fn check(
     response: Result<Response, reqwest_middleware::Error>,
     activity: &'static str,
 ) -> Result<Response, Failure> {
-    match response {
-        Ok(response) if response.status().is_success() => Ok(response),
-        Ok(response) => {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            let code = serde_json::from_str::<Value>(&body)
-                .ok()
-                .and_then(|json| json.get("error")?.as_str().map(str::to_string));
-            Err(Failure {
-                status: Some(status),
-                code,
-                error: ApiRequestError {
-                    service: SERVICE.to_string(),
-                    err: format!("{status} with body: {body}"),
-                    activity: activity.to_string(),
-                },
-            })
-        }
-        Err(err) => Err(Failure {
-            status: None,
-            code: None,
-            error: handle_response(Err(err), SERVICE.to_string(), activity.to_string())
-                .await
-                .err()
-                .unwrap_or_else(|| ApiRequestError {
-                    service: SERVICE.to_string(),
-                    err: "request failed".to_string(),
-                    activity: activity.to_string(),
-                }),
-        }),
-    }
+    let failure = |status, code, err: String| Failure {
+        status,
+        code,
+        error: ApiRequestError {
+            service: SERVICE.to_string(),
+            err,
+            activity: activity.to_string(),
+        },
+    };
+    let response = response.map_err(|source| failure(None, None, source.to_string()))?;
+    let Err(status_err) = response.error_for_status_ref() else {
+        return Ok(response);
+    };
+    let status = response.status();
+    let body = response.text().await.unwrap_or_default();
+    let code = serde_json::from_str::<Value>(&body)
+        .ok()
+        .and_then(|json| json.get("error")?.as_str().map(str::to_string));
+    Err(failure(
+        Some(status),
+        code,
+        format!("{status_err} with body: {body}"),
+    ))
 }
 
 async fn read_json<T: for<'de> Deserialize<'de>>(
