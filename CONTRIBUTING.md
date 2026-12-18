@@ -96,7 +96,7 @@ when slightly different setups should produce the same results
 ## Integration tests
 
 In addition to the snapshot tests, there are integration tests that exercise real HTTP calls against
-the GitHub and Gitea APIs. These validate that the HTTP client works correctly end-to-end and are
+the GitHub, Gitea and Tangled APIs. These validate that the HTTP client works correctly end-to-end and are
 **not** part of the default test suite. You must run them manually if you want to test a change.
 
 ### Running locally
@@ -110,6 +110,9 @@ mise run integration-test-github
 
 # Run only Gitea tests
 mise run integration-test-gitea
+
+# Run only Tangled tests
+mise run integration-test-tangled
 ```
 
 ### Required environment variables
@@ -130,6 +133,15 @@ mise run integration-test-gitea
 | `KNOPE_INTEGRATION_GITEA_HOST`  | Full URL of the Gitea instance (like `https://codeberg.org`) |
 | `KNOPE_INTEGRATION_GITEA_OWNER` | Owner (user or org) of the test repository                   |
 | `KNOPE_INTEGRATION_GITEA_REPO`  | Name of the test repository                                  |
+
+#### Tangled tests
+
+| Variable                                 | Description                                  |
+| ---------------------------------------- | -------------------------------------------- |
+| `KNOPE_INTEGRATION_TANGLED_IDENTIFIER`   | Handle or DID of the account used to log in  |
+| `KNOPE_INTEGRATION_TANGLED_APP_PASSWORD` | App password for that account                |
+| `KNOPE_INTEGRATION_TANGLED_OWNER`        | Handle or DID of the test repository's owner |
+| `KNOPE_INTEGRATION_TANGLED_REPO`         | Name of the test repository                  |
 
 ### Setting up test repositories
 
@@ -154,6 +166,12 @@ then cleans everything up at the end. The repositories don't need any content.
    An empty repository is fine.
 3. **Create a personal access token** in your Gitea account settings with
    repository read/write permissions.
+
+#### Tangled
+
+1. **Create a throwaway public repository** on [tangled.org](https://tangled.org).
+2. **Create an app password** for an account that can push to it.
+   The tests push a `v0.1.0` tag and a `knope-test.txt` artifact, then clean both up.
 
 ### What the tests do
 

@@ -42,10 +42,33 @@ If you have any follow-up workflows triggered by GitHub releases,
 you can use `on: release: created` to run as soon as the step creates the draft
 (without assets) or `on: release: published` to run only after the assets are uploaded.
 
+With [Tangled](#tangled), assets are attached to the tag as artifacts instead.
+
 :::caution
 [Package assets] are currently unsupported when used together with Gitea.
 This is due to one of Knope's dependencies not supporting `multipart/form-data` requests.
 :::
+
+## Tangled
+
+Tangled has no release object, so with a [`[tangled]` config](/reference/config-file/tangled) this step publishes the tag itself:
+
+1. Creates an annotated tag whose message is the release name, a blank line, then the release notes.
+2. Finds the Git remote that points at your Tangled repository.
+3. Attaches any [package assets] to the tag as artifacts.
+4. Pushes the tag to that remote with your normal Git credentials.
+
+Push your commit first (for example with `git push`), as for other forges, so the tag points at the right place.
+
+Tangled's web UI can be slow to show a new tag.
+If it hasn't appeared after 30 seconds, Knope warns about it; pushing anything to the repository makes Tangled re-fetch.
+This isn't a failure.
+
+Each asset must exist, be at most 50 MB, and have a name that's unique within its package.
+The hosted server also limits upload size, so compress large binaries (for example with gzip).
+
+If anything fails after Knope starts, it deletes the artifacts it uploaded and the local tag.
+With `--dry-run`, Knope only prints what it would do.
 
 ## Errors
 
