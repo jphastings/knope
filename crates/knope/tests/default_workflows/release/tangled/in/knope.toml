@@ -1,0 +1,6 @@
+[package]
+versioned_files = ["Cargo.toml"]
+
+[tangled]
+owner = "alice.example.com"
+repo = "knope"

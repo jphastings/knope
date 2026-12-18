@@ -27,6 +27,16 @@ pub(crate) mod package;
 pub(crate) mod semver;
 pub(crate) mod tangled;
 
+fn assets_of<'a>(
+    packages: &'a [package::Package],
+    package_name: &knope_versioning::package::Name,
+) -> Option<&'a knope_config::Assets> {
+    packages
+        .iter()
+        .find(|package| package.name() == package_name)
+        .and_then(|package| package.assets.as_ref())
+}
+
 pub(crate) async fn prepare_release(
     state: RunType<State>,
     prepare_release: &PrepareRelease,
@@ -204,12 +214,7 @@ pub(crate) async fn release(state: RunType<State>) -> Result<RunType<State>, Err
             let Action::CreateRelease(release) = action else {
                 continue;
             };
-            let assets = state
-                .packages
-                .iter()
-                .find(|package| package.name() == &release.package_name)
-                .and_then(|package| package.assets.as_ref());
-            if let Some(assets) = assets {
+            if let Some(assets) = assets_of(&state.packages, &release.package_name) {
                 tangled_api::check_assets(assets)?;
             }
         }
@@ -230,16 +235,13 @@ pub(crate) async fn release(state: RunType<State>) -> Result<RunType<State>, Err
             _ => continue,
         };
         let tag = ReleaseTag::new(&release.version, &release.package_name);
+        let assets = assets_of(&state.packages, &release.package_name);
         if let Some(github_config) = github_config {
             state.github = github::release(
                 &release,
                 run_type.of(state.github),
                 github_config,
-                state
-                    .packages
-                    .iter()
-                    .find(|package| package.name() == &release.package_name)
-                    .and_then(|package| package.assets.as_ref()),
+                assets,
                 &tag,
             )
             .await?;
@@ -255,11 +257,7 @@ pub(crate) async fn release(state: RunType<State>) -> Result<RunType<State>, Err
                 &release,
                 run_type.of(state.tangled),
                 tangled_config,
-                state
-                    .packages
-                    .iter()
-                    .find(|package| package.name() == &release.package_name)
-                    .and_then(|package| package.assets.as_ref()),
+                assets,
                 &tag,
             )
             .await?;

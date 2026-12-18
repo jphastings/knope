@@ -1,0 +1,22 @@
+Would add the following to Cargo.toml: version = 1.1.0
+Would add the following to CHANGELOG.md: 
+## 1.1.0 ([DATE])
+
+### Features
+
+- New feature
+
+Would add files to git:
+  Cargo.toml
+  CHANGELOG.md
+Would create a release on GitHub with name 1.1.0 ([DATE]) and tag v1.1.0 at commit [COMMIT] and body:
+## Features
+
+- New feature
+Would create tag v1.1.0 on Tangled with message:
+1.1.0 ([DATE])
+
+## Features
+
+- New feature
+Would push tag v1.1.0 to remote origin

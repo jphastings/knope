@@ -145,8 +145,8 @@ mise run integration-test-tangled
 
 ### Setting up test repositories
 
-Each test pushes its own branch and creates a `v0.1.0` release from scratch,
-then cleans everything up at the end. The repositories don't need any content.
+Each test creates a `v0.1.0` release from scratch and cleans it up at the end.
+The repositories don't need any content.
 
 #### GitHub
 
@@ -171,7 +171,9 @@ then cleans everything up at the end. The repositories don't need any content.
 
 1. **Create a throwaway public repository** on [tangled.org](https://tangled.org).
 2. **Create an app password** for an account that can push to it.
-   The tests push a `v0.1.0` tag and a `knope-test.txt` artifact, then clean both up.
+   The tests share one branch, serialised by a mutex, so they run one at a time.
+   They push a `v0.1.0` tag and a `knope-test.txt` artifact, then clean both up,
+   and leave the branch in place.
 
 ### What the tests do
 
@@ -179,10 +181,11 @@ Each test:
 
 1. Creates a temporary local git repository pre-configured at `version = "0.1.0"`.
 2. Pushes a test branch (something like `integration-test-release`) to the remote.
-3. Runs `knope release`, which calls the GitHub/Gitea API to create a `v0.1.0`
-   release and tag on the remote.
-4. Verifies the release exists via the API.
-5. Deletes the release, tag, and branch to leave the repository clean.
+3. Runs `knope release`, which creates a `v0.1.0` release and tag on the remote
+   (through the GitHub or Gitea API, or by pushing the tag for Tangled).
+4. Verifies the release exists on the remote.
+5. Deletes the release and tag, and the branch too except on Tangled, to leave
+   the repository clean.
 
 If a test fails partway through, the next run will detect and clean up any
 leftover resources before proceeding.

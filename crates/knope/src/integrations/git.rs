@@ -133,7 +133,10 @@ enum ErrorKind {
     #[error("Could not push to the remote {remote}: {stderr}")]
     #[diagnostic(
         code(git::push),
-        help("Check the remote's credentials: knope pushes with your normal Git setup.")
+        help(
+            "Knope pushes with your normal Git setup: check that `git push <remote> <tag>` works \
+                here, and that the tag isn't already on the remote."
+        )
     )]
     Push { remote: String, stderr: String },
 }

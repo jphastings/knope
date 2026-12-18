@@ -264,14 +264,13 @@ pub(crate) async fn service_token(
     lxm: &str,
 ) -> Result<String, Error> {
     const ACTIVITY: &str = "requesting a service token";
-    let exp = (OffsetDateTime::now_utc().unix_timestamp() + 60).to_string();
     let response = client
         .get(format!(
             "{}/xrpc/com.atproto.server.getServiceAuth",
             session.pds
         ))
         .bearer_auth(&session.access_jwt)
-        .query(&[("aud", aud), ("lxm", lxm), ("exp", &exp)])
+        .query(&[("aud", aud), ("lxm", lxm)])
         .send()
         .await;
     let response = check(response, ACTIVITY).await?;

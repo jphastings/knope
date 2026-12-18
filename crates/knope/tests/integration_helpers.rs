@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-//! Shared helpers for GitHub and Gitea integration test modules.
+//! Shared helpers for GitHub, Gitea and Tangled integration test modules.
 
 use std::{path::Path, process::Command};
 

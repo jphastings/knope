@@ -51,7 +51,7 @@ This is due to one of Knope's dependencies not supporting `multipart/form-data` 
 
 ## Tangled
 
-Tangled has no release object, so with a [`[tangled]` config](/reference/config-file/tangled) this step publishes the tag itself:
+Tangled has no release object, so with a [`[tangled]` config][tangled config] this step publishes the tag itself:
 
 1. Creates an annotated tag whose message is the release name, a blank line, then the release notes.
 2. Finds the Git remote that points at your Tangled repository.
@@ -60,7 +60,7 @@ Tangled has no release object, so with a [`[tangled]` config](/reference/config-
 
 Push your commit first (for example with `git push`), as for other forges, so the tag points at the right place.
 
-Tangled's web UI can be slow to show a new tag.
+The Tangled web UI can be slow to show a new tag.
 If it hasn't appeared after 30 seconds, Knope warns about it; pushing anything to the repository makes Tangled re-fetch.
 This isn't a failure.
 
@@ -205,6 +205,7 @@ If `PrepareRelease` set the new version of the `knope` package to "1.2.3" and `k
 See the ["Preview releases with pull requests" recipe](/recipes/1-preview-releases-with-pull-requests).
 
 [forge config]: /reference/concepts/forge
+[tangled config]: /reference/config-file/tangled
 [`preparerelease`]: /reference/config-file/steps/prepare-release
 [packages]: /reference/concepts/package
 [package assets]: /reference/config-file/packages#assets

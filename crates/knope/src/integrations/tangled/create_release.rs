@@ -128,7 +128,7 @@ impl Connection {
                 owner,
                 repo: config.repo.clone(),
             })?;
-        let (session, client) = log_in(state).await?;
+        let (session, client) = log_in(state, client).await?;
         Ok(Self {
             client,
             session,

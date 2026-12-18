@@ -2,9 +2,8 @@ Error:   × Problem with workflow release
 
 Error: tangled::could_not_read_asset_file
 
-  × Could not read asset file assets/does_not_exist: No such file or directory
-  │ (os error 2)
-  ╰─▶ No such file or directory (os error 2)
+  × Could not read asset file assets/does_not_exist: [..]
+...
   help: This could be a permissions issue or the file may not exist relative
         to the current working directory.
 

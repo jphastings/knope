@@ -1,4 +1,5 @@
 mod auto_generate_release_notes;
+mod github_and_tangled;
 mod multiple_packages;
 mod no_previous_tag;
 mod release_assets;

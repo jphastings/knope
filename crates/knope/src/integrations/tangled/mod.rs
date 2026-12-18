@@ -5,24 +5,31 @@ pub(crate) mod remote;
 
 pub(crate) use create_release::{Error as CreateReleaseError, check_assets, create_release};
 
-use super::http::{Client, http_client};
+use super::http::Client;
 use crate::{
-    app_config::{
-        self, get_or_prompt_for_tangled_app_password, get_or_prompt_for_tangled_identifier,
-    },
+    app_config::{get_or_prompt_for_tangled_app_password, get_or_prompt_for_tangled_identifier},
     state,
 };
 
-pub(crate) async fn log_in(state: state::Tangled) -> Result<(api::Session, Client), api::Error> {
+pub(crate) async fn log_in(
+    state: state::Tangled,
+    client: Client,
+) -> Result<(api::Session, Client), api::Error> {
     match state {
         state::Tangled::LoggedIn { session, client } => Ok((session, client)),
         state::Tangled::New => {
-            let client = http_client(None).map_err(app_config::Error::from)?;
             let identifier: identifier::Identifier =
                 get_or_prompt_for_tangled_identifier()?.parse()?;
             let identifier = identifier.to_string();
             let pds = api::resolve_actor(&client, &identifier, None)
-                .await?
+                .await
+                .map_err(|err| match err {
+                    api::Error::NotFound { .. } => api::Error::Login {
+                        identifier: identifier.clone(),
+                        message: "no such account".to_string(),
+                    },
+                    err => err,
+                })?
                 .pds
                 .ok_or_else(|| api::Error::Login {
                     identifier: identifier.clone(),
