@@ -197,6 +197,25 @@ pub(crate) fn get_first_remote() -> Option<String> {
         .and_then(|remote| remote.url().ok().map(String::from))
 }
 
+/// The name and URL of every remote of the Git repo; empty if it can't be read.
+pub(crate) fn remotes() -> Vec<(String, String)> {
+    let Ok(repo) = Repository::open(".") else {
+        return Vec::new();
+    };
+    let Ok(names) = repo.remotes() else {
+        return Vec::new();
+    };
+    names
+        .iter()
+        .flatten()
+        .flatten()
+        .filter_map(|name| {
+            let remote = repo.find_remote(name).ok()?;
+            Some((name.to_string(), remote.url().ok()?.to_string()))
+        })
+        .collect()
+}
+
 fn select_issue_from_branch_name(ref_name: &str) -> Result<Issue, Error> {
     let mut parts: VecDeque<&str> = ref_name.split('-').collect();
 

@@ -1,0 +1,7 @@
+Error:   × Problem with workflow release
+
+Error: tangled::duplicate_asset_name (https://knope.tech/reference/config-file/packages/#assets)
+
+  × More than one asset is named same.tgz
+  help: Set distinct `name`s on the assets.
+

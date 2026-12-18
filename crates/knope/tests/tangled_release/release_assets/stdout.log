@@ -1,0 +1,10 @@
+Would create tag v1.1.0 on Tangled with message:
+1.1.0 ([DATE])
+
+## Features
+
+- New feature
+Would upload assets to Tangled:
+- first_thing_alt_name from assets/first_thing
+- second_thing from assets/second_thing
+Would push tag v1.1.0 to remote origin

@@ -63,6 +63,7 @@ mod test_run_command {
                 None,
                 None,
                 None,
+                None,
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
@@ -77,6 +78,7 @@ mod test_run_command {
 
         let result = run_command(
             RunType::Real(State::new(
+                None,
                 None,
                 None,
                 None,

@@ -14,7 +14,7 @@ use tracing::{debug, warn};
 pub(crate) use self::{package::Package, semver::bump_version_and_update_state};
 use crate::{
     RunType, fs,
-    integrations::{git, git::create_tag, github as github_api},
+    integrations::{git, git::create_tag, github as github_api, tangled as tangled_api},
     state::State,
     step::{PrepareRelease, releases::package::execute_prepare_actions},
 };
@@ -25,6 +25,7 @@ pub(crate) mod gitea;
 pub(crate) mod github;
 pub(crate) mod package;
 pub(crate) mod semver;
+pub(crate) mod tangled;
 
 pub(crate) async fn prepare_release(
     state: RunType<State>,
@@ -147,6 +148,9 @@ pub(crate) enum Error {
     #[diagnostic(transparent)]
     Gitea(#[from] gitea::Error),
     #[error(transparent)]
+    #[diagnostic(transparent)]
+    Tangled(#[from] tangled::Error),
+    #[error(transparent)]
     #[diagnostic(
         code(changesets::could_not_read_changeset),
         help(
@@ -194,6 +198,16 @@ pub(crate) async fn release(state: RunType<State>) -> Result<RunType<State>, Err
 
     let github_config = state.github_config.as_ref();
     let gitea_config = state.gitea_config.as_ref();
+    let tangled_config = state.tangled_config.as_ref();
+    if tangled_config.is_some() {
+        for assets in state
+            .packages
+            .iter()
+            .filter_map(|package| package.assets.as_ref())
+        {
+            tangled_api::check_assets(assets)?;
+        }
+    }
     for action in state.pending_actions.drain(..) {
         let release = match action {
             Action::AddTag { tag } => {
@@ -230,8 +244,23 @@ pub(crate) async fn release(state: RunType<State>) -> Result<RunType<State>, Err
                 gitea::release(&release, run_type.of(state.gitea), gitea_config, &tag).await?;
         }
 
-        // if neither is present, we fall back to just creating a tag
-        if github_config.is_none() && gitea_config.is_none() {
+        if let Some(tangled_config) = tangled_config {
+            state.tangled = tangled::release(
+                &release,
+                run_type.of(state.tangled),
+                tangled_config,
+                state
+                    .packages
+                    .iter()
+                    .find(|package| package.name() == &release.package_name)
+                    .and_then(|package| package.assets.as_ref()),
+                &tag,
+            )
+            .await?;
+        }
+
+        // if no forge is present, we fall back to just creating a tag
+        if github_config.is_none() && gitea_config.is_none() && tangled_config.is_none() {
             create_tag(run_type.of(tag.as_str()))?;
         }
     }

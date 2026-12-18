@@ -1,6 +1,5 @@
 use datta::UriTemplate;
-use glob::glob;
-use knope_config::{Asset, AssetNameError, Assets};
+use knope_config::{AssetNameError, Assets};
 use miette::Diagnostic;
 use relative_path::RelativePathBuf;
 use tracing::info;
@@ -9,6 +8,7 @@ use crate::{
     app_config, config,
     integrations::{
         ApiRequestError, CreateReleaseInput, CreateReleaseResponse, git, http::handle_response,
+        resolve_assets,
     },
     state::{self, RunType},
 };
@@ -71,7 +71,7 @@ pub(crate) async fn create_release(
 
     if let Some(assets) = assets {
         let mut upload_template = UriTemplate::new(&response.upload_url);
-        for asset in resolve_assets(assets)? {
+        for asset in resolve_assets::<Error>(assets)? {
             let file = std::fs::read(asset.path.to_path("")).map_err(|source| {
                 Error::CouldNotReadAssetFile {
                     path: asset.path.clone(),
@@ -147,24 +147,12 @@ fn github_release_dry_run(
     };
     info!("Would upload assets to GitHub:");
 
-    let assets = resolve_assets(assets)?;
+    let assets = resolve_assets::<Error>(assets)?;
     for asset in assets {
         let asset_name = asset.name()?;
         info!("- {asset_name} from {path}", path = asset.path);
     }
     Ok(())
-}
-
-fn resolve_assets(assets: &Assets) -> Result<Vec<Asset>, Error> {
-    match assets {
-        Assets::Glob(pattern) => glob(pattern)?
-            .map(|path| {
-                let path = RelativePathBuf::from_path(&path?)?;
-                Ok(Asset { path, name: None })
-            })
-            .collect(),
-        Assets::List(assets) => Ok(assets.clone()),
-    }
 }
 
 #[derive(Debug, Diagnostic, thiserror::Error)]

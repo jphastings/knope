@@ -1,0 +1,15 @@
+[package]
+versioned_files = ["Cargo.toml"]
+
+[[workflows]]
+name = "release"
+
+[[workflows.steps]]
+type = "PrepareRelease"
+
+[[workflows.steps]]
+type = "Release"
+
+[tangled]
+owner = "alice.example.com"
+repo = "knope"

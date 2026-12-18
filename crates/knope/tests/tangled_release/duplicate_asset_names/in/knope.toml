@@ -1,0 +1,21 @@
+[package]
+versioned_files = ["Cargo.toml"]
+changelog = "CHANGELOG.md"
+
+[[package.assets]]
+name = "same.tgz"
+path = "assets/first_thing"
+
+[[package.assets]]
+name = "same.tgz"
+path = "assets/second_thing"
+
+[[workflows]]
+name = "release"
+
+[[workflows.steps]]
+type = "Release"
+
+[tangled]
+owner = "alice.example.com"
+repo = "knope"

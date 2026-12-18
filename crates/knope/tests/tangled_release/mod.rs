@@ -1,1 +1,9 @@
+mod duplicate_asset_names;
 mod invalid_owner;
+mod missing_asset;
+mod multiple_packages;
+mod no_changelog;
+mod no_previous_tag;
+mod release_assets;
+mod simple;
+mod version_go_mod;

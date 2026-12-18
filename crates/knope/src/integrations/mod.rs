@@ -4,7 +4,10 @@ pub mod github;
 pub(crate) mod http;
 pub mod tangled;
 
+use glob::glob;
 use http::ApiRequestError;
+use knope_config::{Asset, Assets};
+use relative_path::RelativePathBuf;
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -62,4 +65,19 @@ struct CreateReleaseResponse {
 struct ResponseIssue {
     number: usize,
     title: String,
+}
+
+pub(crate) fn resolve_assets<E>(assets: &Assets) -> Result<Vec<Asset>, E>
+where
+    E: From<glob::PatternError> + From<glob::GlobError> + From<relative_path::FromPathError>,
+{
+    match assets {
+        Assets::Glob(pattern) => glob(pattern)?
+            .map(|path| {
+                let path = RelativePathBuf::from_path(&path?)?;
+                Ok(Asset { path, name: None })
+            })
+            .collect(),
+        Assets::List(assets) => Ok(assets.clone()),
+    }
 }
