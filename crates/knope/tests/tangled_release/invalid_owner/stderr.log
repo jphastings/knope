@@ -1,0 +1,10 @@
+Error: config::toml (https://knope.tech/reference/config-file/packages/)
+
+  × TOML parse error at line 2, column 9
+  │   |
+  │ 2 | owner = "knope-dev"
+  │   |         ^^^^^^^^^^^
+  │ `knope-dev` is not a valid atproto handle or DID
+  │ 
+  help: Check the TOML is valid.
+

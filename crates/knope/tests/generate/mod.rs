@@ -4,3 +4,6 @@ mod github;
 mod no_remote;
 mod packages;
 mod packages_with_changelog;
+mod tangled;
+mod tangled_did_owner;
+mod tangled_repo_did;

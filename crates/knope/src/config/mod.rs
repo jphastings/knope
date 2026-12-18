@@ -22,7 +22,7 @@ mod package;
 mod toml;
 
 pub(crate) use knope_config::Changes;
-pub(crate) use toml::{GitHub, Gitea, Jira};
+pub(crate) use toml::{GitHub, Gitea, Jira, Tangled};
 
 use crate::fs::WriteType;
 
@@ -40,6 +40,8 @@ pub(crate) struct Config {
     pub(crate) github: Option<GitHub>,
     /// Optional configuration to communicate with a Gitea instance
     pub(crate) gitea: Option<Gitea>,
+    /// Optional configuration to communicate with Tangled
+    pub(crate) tangled: Option<Tangled>,
 }
 
 impl Config {
@@ -101,6 +103,7 @@ impl Config {
             workflows: Vec<Workflow>,
             github: Option<GitHub>,
             gitea: Option<Gitea>,
+            tangled: Option<Tangled>,
         }
 
         let (package, packages) = if self.packages.len() < 2 {
@@ -136,6 +139,7 @@ impl Config {
             workflows: self.workflows,
             github: self.github,
             gitea: self.gitea,
+            tangled: self.tangled,
         };
         #[allow(clippy::unwrap_used)] // because serde is annoying... I know it will serialize
         let serialized = to_string(&config).unwrap();
@@ -202,6 +206,7 @@ impl TryFrom<(ConfigLoader, String)> for Config {
             jira: config.jira.map(Spanned::into_inner),
             github: config.github.map(Spanned::into_inner),
             gitea: config.gitea.map(Spanned::into_inner),
+            tangled: config.tangled.map(Spanned::into_inner),
             changes: config.shared.changes.unwrap_or_default(),
         })
     }
@@ -235,7 +240,7 @@ impl ConfigSource {
         }
         if config.workflows.is_empty() {
             config.workflows = generate_workflows(
-                config.github.is_some() || config.gitea.is_some(),
+                config.github.is_some() || config.gitea.is_some() || config.tangled.is_some(),
                 &config.packages,
             );
         }
@@ -323,12 +328,20 @@ pub(crate) fn generate() -> Result<Config, package::Error> {
         }
     });
 
+    let tangled = first_remote
+        .as_ref()
+        .and_then(|remote| Tangled::try_from_remote(remote));
+
     Ok(Config {
-        workflows: generate_workflows(github.is_some() || gitea.is_some(), &packages),
+        workflows: generate_workflows(
+            github.is_some() || gitea.is_some() || tangled.is_some(),
+            &packages,
+        ),
         jira: None,
         release_notes: ReleaseNotes::default(),
         github,
         gitea,
+        tangled,
         packages,
         changes: Changes::default(),
     })

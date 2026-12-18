@@ -216,6 +216,7 @@ fn create_state(
         jira,
         github,
         gitea,
+        tangled: _,
         changes,
     } = config;
     let git_tags = if packages.is_empty() {

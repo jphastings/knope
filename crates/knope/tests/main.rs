@@ -10,5 +10,6 @@ mod helpers;
 mod multi_forge_release;
 mod no_config;
 mod prepare_release;
+mod tangled_release;
 mod upgrade;
 mod validate;

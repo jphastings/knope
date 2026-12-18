@@ -4,7 +4,13 @@ use knope_config::Package;
 use serde::{Deserialize, Serialize};
 use toml::Spanned;
 
-use crate::workflow::Workflow;
+use crate::{
+    integrations::tangled::{
+        identifier::Identifier,
+        remote::{RemotePath, TANGLED_HOST, parse_remote},
+    },
+    workflow::Workflow,
+};
 
 /// Loads a `crate::Config` from a TOML file with as much span information as possible for better
 /// error messages.
@@ -23,6 +29,8 @@ pub(crate) struct ConfigLoader {
     pub(crate) github: Option<Spanned<GitHub>>,
     /// Optional configuration to talk to a Gitea instance
     pub(crate) gitea: Option<Spanned<Gitea>>,
+    /// Optional configuration to talk to Tangled
+    pub(crate) tangled: Option<Spanned<Tangled>>,
 }
 
 #[cfg(test)]
@@ -172,6 +180,41 @@ impl Gitea {
                 repo: repo.strip_suffix(".git").unwrap_or(repo).to_string(),
             })
         }
+    }
+}
+
+/// Details needed to use steps that interact with Tangled.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub(crate) struct Tangled {
+    /// The handle or DID of the account that owns the `repo`.
+    pub(crate) owner: Identifier,
+    /// The name of the repository
+    #[serde(deserialize_with = "non_empty_repo")]
+    pub(crate) repo: String,
+}
+
+fn non_empty_repo<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let repo = String::deserialize(deserializer)?;
+    if repo.is_empty() {
+        return Err(serde::de::Error::custom("repo must not be empty"));
+    }
+    Ok(repo)
+}
+
+impl Tangled {
+    /// Build [`Tangled`] from a remote URL, if it names an owner and repo on Tangled.
+    pub(crate) fn try_from_remote(url: &str) -> Option<Self> {
+        let remote = parse_remote(url)?;
+        if remote.host != TANGLED_HOST {
+            return None;
+        }
+        let RemotePath::Named { owner, repo } = remote.path else {
+            return None;
+        };
+        Some(Self {
+            owner: owner.parse().ok()?,
+            repo,
+        })
     }
 }
 
